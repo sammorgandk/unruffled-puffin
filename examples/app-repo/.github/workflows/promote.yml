@@ -1,0 +1,75 @@
+# Opens a pull request against the INFRA repo that bumps exactly one file:
+#   live/<client>/<env>/apps/<app>.yaml
+# The deployment itself is performed by the Argo CD instance running inside
+# that one cluster, which watches only that one path. Nothing here has
+# cluster credentials.
+name: promote
+
+on:
+  workflow_call:
+    inputs:
+      image:  { type: string, required: true }
+      digest: { type: string, required: true }
+      tag:    { type: string, required: true }
+      target: { type: string, required: true }   # live/<client>/<env>
+  workflow_dispatch:
+    inputs:
+      digest: { type: string, required: true, description: "sha256:... already present in ECR" }
+      tag:    { type: string, required: true }
+      target:
+        type: choice
+        required: true
+        options: [live/client-b/staging, live/client-b/production, live/client-a/staging, live/client-a/production]
+      image:
+        type: string
+        default: 555555555555.dkr.ecr.us-east-1.amazonaws.com/api
+
+permissions:
+  contents: read
+
+jobs:
+  pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: example-org/infra-repo
+          token: ${{ secrets.INFRA_REPO_PR_TOKEN }}   # fine-grained PAT: contents+PR on infra-repo only
+          path: infra
+
+      - name: bump image digest
+        working-directory: infra
+        run: |
+          set -euo pipefail
+          f="${{ inputs.target }}/apps/api.yaml"
+          test -f "$f" || { echo "::error::no deployment file at $f"; exit 1; }
+          yq -i '
+            .spec.template.spec.containers[0].image = "${{ inputs.image }}@${{ inputs.digest }}" |
+            .spec.template.metadata.annotations["example.com/image-tag"]  = "${{ inputs.tag }}" |
+            .spec.template.metadata.annotations["example.com/git-sha"]    = "${{ github.sha }}" |
+            .spec.template.metadata.annotations["example.com/ci-run-url"] = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          ' "$f"
+          git diff --stat
+
+      - name: open PR
+        working-directory: infra
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_REPO_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="deploy/api/${{ inputs.target }}/${{ inputs.tag }}"
+          git config user.name  "deploy-bot"
+          git config user.email "deploy-bot@example.com"
+          git checkout -b "$branch"
+          git commit -am "deploy(api): ${{ inputs.target }} -> ${{ inputs.tag }}"
+          git push -u origin "$branch"
+          gh pr create --fill \
+            --title "deploy(api): ${{ inputs.target }} → ${{ inputs.tag }}" \
+            --body "Image: \`${{ inputs.image }}@${{ inputs.digest }}\`
+          Built from ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          # Staging PRs auto-merge once checks pass; production PRs need a
+          # human (branch protection + CODEOWNERS on live/*/production/).
+          case "${{ inputs.target }}" in
+            */staging) gh pr merge --auto --squash ;;
+          esac

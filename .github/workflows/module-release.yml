@@ -1,0 +1,75 @@
+# Module release. Triggered ONLY by pushing an annotated tag of the form
+#   module-<name>/vMAJOR.MINOR.PATCH
+#
+# How an engineer releases module-vpc v1.2.0 (the whole procedure):
+#   1. Land the change in modules/vpc via a normal PR, including a
+#      "## v1.2.0" section in modules/vpc/CHANGELOG.md (policy.yml enforces).
+#   2. On main:  git tag -a module-vpc/v1.2.0 -m "module-vpc v1.2.0"
+#                git push origin module-vpc/v1.2.0
+#   3. This workflow validates the tagged tree and publishes a GitHub Release
+#      with the CHANGELOG section as its notes.
+#   4. Consumers opt in by bumping ?ref= in their live/<client>/<env>/main.tf.
+#
+# Tag protection rules (repo settings) restrict creating module-*/v* tags to
+# the platform team and forbid deleting or moving them. Immutability of a
+# release depends on that setting — git itself allows tags to move.
+name: module-release
+
+on:
+  push:
+    tags:
+      - "module-*/v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: parse tag
+        id: tag
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF#refs/tags/}"          # module-vpc/v1.2.0
+          module="${ref%%/*}"; module="${module#module-}"
+          version="${ref##*/}"
+          test -d "modules/$module" || { echo "::error::no such module: $module"; exit 1; }
+          echo "module=$module" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: tag is annotated and on main
+        run: |
+          set -euo pipefail
+          test "$(git cat-file -t "$GITHUB_REF")" = "tag" || { echo "::error::use an annotated tag"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::tagged commit is not on main"; exit 1; }
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.3.9"
+
+      - name: validate module at tag
+        run: |
+          terraform -chdir="modules/${{ steps.tag.outputs.module }}" init -backend=false -input=false
+          terraform -chdir="modules/${{ steps.tag.outputs.module }}" validate
+
+      - name: extract changelog section
+        id: notes
+        run: |
+          set -euo pipefail
+          f="modules/${{ steps.tag.outputs.module }}/CHANGELOG.md"
+          v="${{ steps.tag.outputs.version }}"
+          awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' "$f" > notes.md
+          test -s notes.md || { echo "::error::no '## $v' section in $f"; exit 1; }
+
+      - name: publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "module-${{ steps.tag.outputs.module }} ${{ steps.tag.outputs.version }}" \
+            --notes-file notes.md

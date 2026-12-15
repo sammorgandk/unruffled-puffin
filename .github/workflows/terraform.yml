@@ -1,0 +1,156 @@
+# Plan on PR, apply on merge — one job per changed live/<client>/<env> root.
+#
+# Isolation model:
+#   * Each root maps to a GitHub Environment named "<client>-<env>" that holds
+#     exactly one variable, TF_ROLE_ARN, pointing at the terraform-deployer
+#     role in that environment's AWS account.
+#   * That role's trust policy only accepts the GitHub OIDC subject
+#     "repo:example-org/infra-repo:environment:<client>-<env>". A job that
+#     targets the wrong environment cannot obtain credentials at all.
+#   * Production environments carry required reviewers; staging does not.
+#   * concurrency serialises runs per root, so two merges cannot apply
+#     overlapping plans to the same state.
+name: terraform
+
+on:
+  pull_request:
+    paths: ["live/**"]
+  push:
+    branches: [main]
+    paths: ["live/**"]
+
+permissions:
+  id-token: write      # OIDC
+  contents: read
+  pull-requests: write # plan comments
+
+env:
+  TF_VERSION: "1.3.9"
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  changed-roots:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: set
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="${{ github.event.before }}"
+          fi
+          # A change to live/<client>/client.tfvars affects every env of that client.
+          roots=$(git diff --name-only "$base" "$GITHUB_SHA" -- live/ \
+            | awk -F/ '
+                $4 != "" { print $1"/"$2"/"$3 }
+                $4 == "" && $3 == "client.tfvars" { system("ls -d live/"$2"/*/ | sed s:/$::") }' \
+            | sort -u | jq -R . | jq -sc .)
+          echo "matrix=$roots" >> "$GITHUB_OUTPUT"
+          echo "roots: $roots"
+
+  plan:
+    needs: changed-roots
+    if: needs.changed-roots.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJson(needs.changed-roots.outputs.matrix) }}
+    # live/client-b/staging -> client-b-staging
+    environment: ${{ format('{0}-{1}', split(matrix.root, '/')[1], split(matrix.root, '/')[2]) }}
+    concurrency:
+      group: tf-${{ matrix.root }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TF_ROLE_ARN }}   # scoped to this Environment
+          role-session-name: gha-${{ github.run_id }}
+          aws-region: us-east-1
+
+      - name: init
+        run: terraform -chdir=${{ matrix.root }} init -input=false
+
+      - name: plan
+        id: plan
+        run: |
+          set -o pipefail
+          terraform -chdir=${{ matrix.root }} plan -input=false -lock-timeout=5m \
+            -var-file=../client.tfvars -out=tfplan -no-color | tee plan.txt
+
+      # Destroys are never silent. A plan that deletes anything fails unless
+      # the PR carries the allow-destroy label.
+      - name: destroy gate
+        run: |
+          set -euo pipefail
+          terraform -chdir=${{ matrix.root }} show -json tfplan > plan.json
+          deletes=$(jq -r '[.resource_changes[]? | select(.change.actions | index("delete")) | .address] | .[]' plan.json)
+          if [ -n "$deletes" ]; then
+            echo "::warning::plan deletes resources:"; echo "$deletes"
+            if ! echo '${{ toJson(github.event.pull_request.labels.*.name) }}' | grep -q '"allow-destroy"'; then
+              echo "::error::destructive plan without allow-destroy label"; exit 1
+            fi
+          fi
+
+      - name: comment plan on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('plan.txt', 'utf8').slice(-60000);
+            const body = `### terraform plan — \`${{ matrix.root }}\`\n<details><summary>show</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>`;
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: tfplan-${{ github.sha }}-${{ hashFiles(format('{0}/main.tf', matrix.root)) }}
+          path: ${{ matrix.root }}/tfplan
+          retention-days: 1
+
+  apply:
+    needs: [changed-roots, plan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1 # never apply two environments at once
+      matrix:
+        root: ${{ fromJson(needs.changed-roots.outputs.matrix) }}
+    # Same Environment as plan: production roots pause here for required
+    # reviewers, who see the plan comment from the merged PR.
+    environment: ${{ format('{0}-{1}', split(matrix.root, '/')[1], split(matrix.root, '/')[2]) }}
+    concurrency:
+      group: tf-${{ matrix.root }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TF_ROLE_ARN }}
+          role-session-name: gha-${{ github.run_id }}
+          aws-region: us-east-1
+      - uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ github.sha }}-${{ hashFiles(format('{0}/main.tf', matrix.root)) }}
+          path: ${{ matrix.root }}
+      - name: init
+        run: terraform -chdir=${{ matrix.root }} init -input=false
+      # Applying the saved plan (not re-planning) guarantees what reviewers
+      # approved is what runs. If state moved underneath, Terraform refuses.
+      - name: apply
+        run: terraform -chdir=${{ matrix.root }} apply -input=false -lock-timeout=5m tfplan

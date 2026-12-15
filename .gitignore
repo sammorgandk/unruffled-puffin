@@ -5,3 +5,6 @@
 *.tfplan
 .terraform.lock.hcl
 crash.log
+README.md
+README2.md
+DECISIONS.md

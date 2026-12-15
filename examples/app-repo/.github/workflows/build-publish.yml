@@ -1,0 +1,185 @@
+# Lives in the APPLICATION repository (example-org/api). Shown here so the
+# infra repo documents the full path from commit to running pod.
+#
+# Produces one immutable, traceable image per commit on main:
+#
+#   <acct>.dkr.ecr.us-east-1.amazonaws.com/api:git-<sha12>         always
+#   <acct>.dkr.ecr.us-east-1.amazonaws.com/api:v<semver>           when the push is a release tag
+#
+# No `latest`. The ECR repository has tag immutability ON, so a mutable tag
+# would fail to push anyway, and a pod pulling `latest` cannot be traced.
+# Deploy manifests reference the DIGEST (@sha256:...); tags are for humans.
+#
+# Trace a running pod back to its build:
+#   kubectl -n api get pod <pod> -o jsonpath='{.status.containerStatuses[0].imageID}'
+#     -> .../api@sha256:4f2c...
+#   aws ecr describe-images --repository-name api --image-ids imageDigest=sha256:4f2c...
+#     -> imageTags: ["git-a3f91cc2d4e1"]
+#   crane config <acct>.dkr.ecr.../api@sha256:4f2c... | jq .config.Labels
+#     -> org.opencontainers.image.revision = <full sha>
+#        org.opencontainers.image.source   = https://github.com/example-org/api
+#        io.example.ci.run_url             = https://github.com/example-org/api/actions/runs/<id>/attempts/<n>
+#   The promotion PR also stamps the same values as pod annotations, so
+#   `kubectl describe pod` answers the question without registry access.
+name: build-publish
+
+on:
+  push:
+    branches: [main]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+  security-events: write
+
+env:
+  AWS_REGION: us-east-1
+  ECR_ACCOUNT: "555555555555"          # shared build account; clients PULL from it cross-account
+  REPO: api
+  # Dev builds (PRs) go to a separate repo with a 14-day lifecycle policy, so
+  # the long-term repo only ever contains images that were on main.
+  DEV_REPO: api-dev
+
+concurrency:
+  group: build-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: unit tests
+        run: make test
+      - name: lint Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: warning
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      image: ${{ steps.meta.outputs.image }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: compute tags and labels
+        id: meta
+        run: |
+          set -euo pipefail
+          sha12="${GITHUB_SHA:0:12}"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            repo="$DEV_REPO"; tag="pr-${{ github.event.pull_request.number }}-${sha12}"
+          else
+            repo="$REPO"; tag="git-${sha12}"
+          fi
+          image="${ECR_ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com/${repo}"
+          extra=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then extra="${image}:${GITHUB_REF_NAME}"; fi
+          {
+            echo "image=$image"; echo "tag=$tag"; echo "extra=$extra"
+            echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "run_url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.ECR_ACCOUNT }}:role/gha-ecr-push-${{ env.REPO }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Build once, load locally, scan, THEN push. Nothing reaches a long-term
+      # repository before it passes the gate.
+      - name: build (local)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          load: true
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          provenance: false
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.tag }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+            io.example.ci.run_id=${{ github.run_id }}
+            io.example.ci.run_attempt=${{ github.run_attempt }}
+            io.example.ci.run_url=${{ steps.meta.outputs.run_url }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+
+      # Gate. CRITICAL = fail. HIGH = report. Exceptions live in
+      # .trivyignore.yaml, each with an expiry; the file is CODEOWNERS-owned by
+      # security, so an exception cannot merge without their review.
+      - name: vulnerability scan
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: false
+          trivyignores: .trivyignore.yaml
+          vuln-type: os,library
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy.sarif
+
+      # Idempotent push. A re-run of the same commit must not fail on
+      # ImageTagAlreadyExists, and must never overwrite: if the tag exists we
+      # reuse its digest instead of pushing.
+      - name: push (or reuse existing)
+        id: push
+        run: |
+          set -euo pipefail
+          img="${{ steps.meta.outputs.image }}"; tag="${{ steps.meta.outputs.tag }}"
+          repo="${img##*/}"
+          existing=$(aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$tag" \
+                      --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          if [ -n "$existing" ] && [ "$existing" != "None" ]; then
+            echo "tag $tag already exists at $existing — reusing"; echo "digest=$existing" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          docker push "$img:$tag"
+          if [ -n "${{ steps.meta.outputs.extra }}" ]; then
+            docker tag "$img:$tag" "${{ steps.meta.outputs.extra }}"; docker push "${{ steps.meta.outputs.extra }}"
+          fi
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$img:$tag" | cut -d@ -f2)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: sign and attach SBOM
+        if: github.event_name != 'pull_request'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "${{ steps.meta.outputs.image }}@${{ steps.push.outputs.digest }}"
+          cosign attest --predicate sbom.spdx.json --type spdxjson \
+            "${{ steps.meta.outputs.image }}@${{ steps.push.outputs.digest }}"
+
+  promote-to-first-env:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/promote.yml
+    with:
+      image: ${{ needs.build.outputs.image }}
+      digest: ${{ needs.build.outputs.digest }}
+      tag: ${{ needs.build.outputs.tag }}
+      target: live/client-b/staging   # the ONLY automatic target; everything else is a human PR
+    secrets: inherit

@@ -1,0 +1,15 @@
+# Vulnerability exceptions. Every entry MUST have an expiry; Trivy ignores an
+# entry after `expired_at`, so the pipeline fails again automatically on that
+# date. This file is CODEOWNERS-owned by @example-org/security — a PR that
+# touches it cannot merge without their review.
+vulnerabilities:
+  - id: CVE-2024-00000
+    paths:
+      - "usr/lib/x86_64-linux-gnu/libexample.so.1"
+    statement: >
+      No upstream fix in debian:12 as of 2026-12-16. Vulnerable function is
+      not reachable: the library is pulled in by libcurl, which the service
+      never invokes with user-controlled URLs. Compensating controls: egress
+      NetworkPolicy denies all but RDS and the ECR endpoint. Tracked in
+      SEC-1234; revisit on base image rebuild or fix release.
+    expired_at: 2027-01-15

@@ -64,6 +64,36 @@ resource "aws_security_group_rule" "egress_none" {
   description       = "No egress"
 }
 
+# RDS creates its CloudWatch log groups itself — unencrypted — unless they
+# already exist. Pre-create them with the CMK (same pattern as module-eks).
+resource "aws_cloudwatch_log_group" "exports" {
+  for_each          = toset(var.enabled_cloudwatch_logs_exports)
+  name              = "/aws/rds/instance/${var.identifier}/${each.value}"
+  retention_in_days = var.log_retention_in_days
+  kms_key_id        = var.kms_key_arn
+  tags              = var.tags
+}
+
+# Encryption in transit. rds.force_ssl is a static parameter: on an existing
+# instance it applies at the next reboot / maintenance window.
+resource "aws_db_parameter_group" "this" {
+  name_prefix = "${var.identifier}-"
+  family      = "postgres${split(".", var.engine_version)[0]}"
+  description = "Force TLS for ${var.identifier}"
+
+  parameter {
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
+  }
+
+  tags = var.tags
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 # ---------------------------------------------------------------------------
 # Master credential — generated, never committed, stored CMK-encrypted.
 # ---------------------------------------------------------------------------
@@ -115,6 +145,7 @@ resource "aws_db_instance" "this" {
 
   db_subnet_group_name   = aws_db_subnet_group.this.name
   vpc_security_group_ids = [aws_security_group.this.id]
+  parameter_group_name   = aws_db_parameter_group.this.name
   publicly_accessible    = false
 
   multi_az                = var.multi_az
@@ -132,11 +163,13 @@ resource "aws_db_instance" "this" {
 
   performance_insights_enabled    = true
   performance_insights_kms_key_id = var.kms_key_arn
-  enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
+  enabled_cloudwatch_logs_exports = var.enabled_cloudwatch_logs_exports
 
   iam_database_authentication_enabled = true
 
   tags = merge(var.tags, {
     Name = var.identifier
   })
+
+  depends_on = [aws_cloudwatch_log_group.exports]
 }

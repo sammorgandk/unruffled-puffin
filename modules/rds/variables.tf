@@ -113,6 +113,20 @@ variable "secret_name" {
   default     = null
 }
 
+# ---- Added in v1.1.0 ------------------------------------------------------
+
+variable "enabled_cloudwatch_logs_exports" {
+  description = "Log types exported to CloudWatch. A CMK-encrypted log group is pre-created for each."
+  type        = list(string)
+  default     = ["postgresql", "upgrade"]
+}
+
+variable "log_retention_in_days" {
+  description = "Retention for the exported log groups."
+  type        = number
+  default     = 90
+}
+
 variable "secret_recovery_window_in_days" {
   type    = number
   default = 30

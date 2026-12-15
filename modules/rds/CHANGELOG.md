@@ -1,5 +1,20 @@
 # module-rds changelog
 
+## v1.1.0
+
+**Minor — additive.** Found while writing up the encryption design: v1.0.0
+exported logs to CloudWatch but let RDS create the log groups, which it does
+*unencrypted*.
+
+- Pre-creates `/aws/rds/instance/<identifier>/{postgresql,upgrade}` log
+  groups with the client CMK before the instance (new inputs
+  `enabled_cloudwatch_logs_exports`, `log_retention_in_days`, both defaulted).
+- Adds a parameter group with `rds.force_ssl = 1` (encryption in transit).
+  Static parameter: on an existing instance it takes effect at the next
+  reboot. Attaching a parameter group is an in-place modify.
+- Consumers upgrading from v1.0.0 with existing log groups must `terraform
+  import` them first or the create will conflict.
+
 ## v1.0.0
 
 Initial extraction of the PostgreSQL resources duplicated across all four

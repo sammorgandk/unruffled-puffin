@@ -44,3 +44,34 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+# ---- Added in v1.1.0 ------------------------------------------------------
+
+variable "enable_flow_logs" {
+  description = "Create VPC Flow Logs delivered to a CloudWatch log group. Optional; defaults to false so existing consumers are unaffected."
+  type        = bool
+  default     = false
+}
+
+variable "flow_logs_kms_key_arn" {
+  description = "CMK used to encrypt the flow-log log group. Required when enable_flow_logs is true for regulated workloads; null yields an AWS-managed key."
+  type        = string
+  default     = null
+}
+
+variable "flow_logs_retention_in_days" {
+  description = "Retention for the flow-log log group."
+  type        = number
+  default     = 90
+}
+
+variable "flow_logs_traffic_type" {
+  description = "ACCEPT, REJECT, or ALL."
+  type        = string
+  default     = "ALL"
+
+  validation {
+    condition     = contains(["ACCEPT", "REJECT", "ALL"], var.flow_logs_traffic_type)
+    error_message = "flow_logs_traffic_type must be ACCEPT, REJECT, or ALL."
+  }
+}

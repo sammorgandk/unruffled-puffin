@@ -27,3 +27,8 @@ output "nat_gateway_public_ip" {
   description = "Public IP of the NAT gateway (for allow-listing egress)."
   value       = aws_eip.nat.public_ip
 }
+
+output "flow_log_group_name" {
+  description = "CloudWatch log group receiving flow logs, or null when disabled. Added in v1.1.0."
+  value       = var.enable_flow_logs ? aws_cloudwatch_log_group.flow_logs[0].name : null
+}

@@ -1,5 +1,17 @@
 # module-vpc changelog
 
+## v1.1.0
+
+**Minor — additive, backwards compatible.** Consumers on v1.0.0 can upgrade
+without changing any inputs and will see an empty plan.
+
+- Added `enable_flow_logs` (bool, default `false`). When true, creates a VPC
+  Flow Log delivering to a CloudWatch log group with an IAM role scoped to
+  that group.
+- Added `flow_logs_kms_key_arn`, `flow_logs_retention_in_days`,
+  `flow_logs_traffic_type` (all optional, only read when flow logs are on).
+- Added output `flow_log_group_name` (null when disabled).
+
 ## v1.0.0
 
 First tagged release. Compared with the unversioned `modules/vpc` that

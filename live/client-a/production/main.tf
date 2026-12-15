@@ -86,7 +86,7 @@ module "eks" {
 # ---------------------------------------------------------------------------
 
 module "rds" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/rds?ref=module-rds/v1.0.0"
+  source = "git::https://github.com/example-org/infra-repo.git//modules/rds?ref=module-rds/v1.1.0"
 
   # Legacy identifier. Subnet group and SG names derive from it and also match
   # the legacy names (client-a-prod-db-subnet-group, client-a-prod-rds-sg).

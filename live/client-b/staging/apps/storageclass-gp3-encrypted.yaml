@@ -1,0 +1,27 @@
+# Default StorageClass for client-b / staging.
+#
+# This is where "EKS persistent volumes must be encrypted with the client CMK"
+# actually takes effect. Terraform (module-eks) installs the EBS CSI driver
+# with an IRSA role that holds a KMS grant on the key; this object tells the
+# driver to use that key for every dynamically provisioned PersistentVolume.
+# Without it the driver provisions volumes with the account's default EBS key.
+#
+# kmsKeyId is the `kms_key_arn` output of live/client-b/staging. Placeholder
+# ARN below; the promotion/bootstrap tooling templates it in.
+#
+# Existing PVs are NOT re-encrypted by changing this class — encryption is
+# fixed at volume creation. Migrate old volumes via snapshot -> restore.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3-encrypted
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+  kmsKeyId: arn:aws:kms:us-east-1:333333333333:key/00000000-0000-0000-0000-000000000000
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+reclaimPolicy: Delete

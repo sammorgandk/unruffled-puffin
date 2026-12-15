@@ -79,7 +79,7 @@ module "eks" {
 # ---------------------------------------------------------------------------
 
 module "rds" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/rds?ref=module-rds/v1.0.0"
+  source = "git::https://github.com/example-org/infra-repo.git//modules/rds?ref=module-rds/v1.1.0"
 
   identifier     = "${local.name}-postgres" # legacy identifier; changing it replaces the instance
   engine_version = var.rds_engine_version

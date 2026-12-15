@@ -34,6 +34,6 @@ output "node_role_arn" {
 }
 
 output "ebs_csi_role_arn" {
-  description = "EBS CSI driver IRSA role ARN — add to the CMK's key users."
+  description = "EBS CSI driver IRSA role ARN. Key access is granted by aws_kms_grant inside this module; do NOT add it to the CMK key policy (dependency cycle)."
   value       = aws_iam_role.ebs_csi.arn
 }

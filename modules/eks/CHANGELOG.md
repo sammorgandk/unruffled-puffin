@@ -1,5 +1,14 @@
 # module-eks changelog
 
+## v1.0.1
+
+**Patch.** Fixes a dependency cycle found when composing v1.0.0 with
+module-kms: the EBS CSI IRSA role cannot be a key-policy principal because it
+depends on the cluster, which depends on the key. The module now attaches an
+`aws_kms_grant` for the CSI role to the CMK itself. Consumers must remove
+`module.eks.ebs_csi_role_arn` from `key_user_role_arns`. v1.0.0 remains tagged
+and is not usable in the reference composition — tags are never moved.
+
 ## v1.0.0
 
 Initial extraction of the EKS resources that were copy-pasted inline across all

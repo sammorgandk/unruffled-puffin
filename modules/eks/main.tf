@@ -271,6 +271,23 @@ resource "aws_iam_role_policy" "ebs_csi_kms" {
   policy = data.aws_iam_policy_document.ebs_csi_kms.json
 }
 
+# The CSI role is created after the cluster (its trust policy needs the OIDC
+# provider), so it cannot be named in the CMK's key policy without a
+# dependency cycle: key policy -> CSI role -> OIDC provider -> cluster -> key.
+# A KMS grant is the mechanism AWS provides for exactly this case: an explicit,
+# auditable, revocable permission attached to the key after the fact. Do not
+# add ebs_csi_role_arn to module-kms's key_user_role_arns.
+resource "aws_kms_grant" "ebs_csi" {
+  name              = "${var.name}-ebs-csi"
+  key_id            = var.kms_key_arn
+  grantee_principal = aws_iam_role.ebs_csi.arn
+  operations = [
+    "Encrypt", "Decrypt", "ReEncryptFrom", "ReEncryptTo",
+    "GenerateDataKey", "GenerateDataKeyWithoutPlaintext",
+    "DescribeKey", "CreateGrant",
+  ]
+}
+
 resource "aws_eks_addon" "ebs_csi" {
   cluster_name             = aws_eks_cluster.this.name
   addon_name               = "aws-ebs-csi-driver"

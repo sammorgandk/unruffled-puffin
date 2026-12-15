@@ -1,0 +1,50 @@
+# Argo CD project for client-b / production. Applied once to the Argo CD that
+# runs INSIDE the client-b-production cluster. Identical shape to staging —
+# the boundary is the same; only the sync policy on the Application differs.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: client-b-production
+  namespace: argocd
+  labels:
+    example.com/client: client-b
+    example.com/environment: production
+spec:
+  description: client-b production workloads, sourced from live/client-b/production/apps
+  sourceRepos:
+    - https://github.com/example-org/infra-repo.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: api
+  # The ONE cluster-scoped object this project may manage: the encrypted
+  # default StorageClass (apps/storageclass-gp3-encrypted.yaml). Everything
+  # else cluster-scoped is rejected.
+  clusterResourceWhitelist:
+    - group: storage.k8s.io
+      kind: StorageClass
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: ServiceAccount
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: policy
+      kind: PodDisruptionBudget
+  orphanedResources:
+    warn: true
+  # Production additionally restricts WHEN automated/manual syncs may run.
+  syncWindows:
+    - kind: deny
+      schedule: "0 22 * * 5"      # Friday 22:00 UTC
+      duration: 58h               # through Monday 08:00 UTC
+      applications: ["*"]
+      manualSync: false           # a lead can still override via the UI with reason

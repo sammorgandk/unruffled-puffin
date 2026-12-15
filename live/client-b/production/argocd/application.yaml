@@ -1,0 +1,34 @@
+# Argo CD application for client-b / production.
+#
+# No `automated` block: a merged PR makes the app OutOfSync and nothing
+# else happens until a human syncs it. No prune: Argo CD never deletes a
+# production resource on its own; removals are a separate, explicit sync
+# with prune ticked by the operator.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: client-b-production-apps
+  namespace: argocd
+  labels:
+    example.com/client: client-b
+    example.com/environment: production
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: client-b-production
+  source:
+    repoURL: https://github.com/example-org/infra-repo.git
+    targetRevision: main
+    path: live/client-b/production/apps
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: api
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - ApplyOutOfSyncOnly=true
+  # Notifications (not shown): OutOfSync -> #client-b-prod-deploys with the
+  # PR link, so "merged but not synced" is visible rather than silent.

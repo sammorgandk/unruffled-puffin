@@ -1,0 +1,53 @@
+# Argo CD project for client-b / staging. Applied once to the Argo CD that
+# runs INSIDE the client-b-staging cluster.
+#
+# This object is the isolation boundary on the CD side. Anything an
+# Application in this project tries to do outside these limits is rejected
+# by Argo CD before it reaches the Kubernetes API:
+#   * sourceRepos  — only the infra repo
+#   * destinations — only this cluster (in-cluster server) and only the
+#                    `api` namespace
+#   * no cluster-scoped resources except the StorageClass (see below)
+# There is no Argo CD in this cluster that knows about any other cluster, so
+# "deploy to client-a" is not a permission that can be misconfigured here; it
+# does not exist.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: client-b-staging
+  namespace: argocd
+  labels:
+    example.com/client: client-b
+    example.com/environment: staging
+spec:
+  description: client-b staging workloads, sourced from live/client-b/staging/apps
+  sourceRepos:
+    - https://github.com/example-org/infra-repo.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: api
+  # The ONE cluster-scoped object this project may manage: the encrypted
+  # default StorageClass (apps/storageclass-gp3-encrypted.yaml). Everything
+  # else cluster-scoped is rejected.
+  clusterResourceWhitelist:
+    - group: storage.k8s.io
+      kind: StorageClass
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: ServiceAccount
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: policy
+      kind: PodDisruptionBudget
+  orphanedResources:
+    warn: true

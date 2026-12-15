@@ -1,0 +1,27 @@
+# Review ownership. Combined with branch protection ("require review from
+# Code Owners"), these rules are what make the pipeline's approval surface
+# real rather than conventional. Teams are placeholders under @example-org.
+#
+# Precedence: last matching pattern wins, so broad rules come first.
+
+# Default: the platform team sees everything.
+*                                   @example-org/platform
+
+# Module source and CI definitions.
+/modules/                           @example-org/platform
+/.github/                           @example-org/platform
+/Makefile                           @example-org/platform
+
+# Policy tooling and vulnerability exceptions: security must approve.
+/scripts/                           @example-org/security
+**/.trivyignore.yaml                @example-org/security
+/examples/app-repo/.trivyignore.yaml @example-org/security
+
+# Production environments need a lead, in addition to the platform default.
+/live/*/production/                 @example-org/platform @example-org/platform-leads
+
+# Shared build account (ECR, CMK for images).
+/live/shared/                       @example-org/platform @example-org/security
+
+# Decision records: anyone on platform, but a lead must sign off.
+/DECISIONS.md                       @example-org/platform-leads

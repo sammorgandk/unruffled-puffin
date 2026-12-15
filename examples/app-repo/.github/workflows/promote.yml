@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: example-org/infra-repo
+          repository: sammorgandk/unruffled-puffin
           token: ${{ secrets.INFRA_REPO_PR_TOKEN }}   # fine-grained PAT: contents+PR on infra-repo only
           path: infra
 

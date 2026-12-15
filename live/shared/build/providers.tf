@@ -13,7 +13,7 @@ provider "aws" {
       Client      = var.client_name
       Environment = var.environment
       ManagedBy   = "terraform"
-      Repository  = "example-org/infra-repo"
+      Repository  = "sammorgandk/unruffled-puffin"
       Stack       = "live/${var.client_name}/${var.environment}"
       DataClass   = "internal"
     }

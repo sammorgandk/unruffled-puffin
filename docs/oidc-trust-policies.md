@@ -59,7 +59,7 @@ its own environment and nothing else.
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:example-org/infra-repo:environment:client-b-staging"
+          "token.actions.githubusercontent.com:sub": "repo:sammorgandk/unruffled-puffin:environment:client-b-staging"
         }
       }
     }

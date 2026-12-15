@@ -5,7 +5,7 @@
 #     exactly one variable, TF_ROLE_ARN, pointing at the terraform-deployer
 #     role in that environment's AWS account.
 #   * That role's trust policy only accepts the GitHub OIDC subject
-#     "repo:example-org/infra-repo:environment:<client>-<env>". A job that
+#     "repo:sammorgandk/unruffled-puffin:environment:<client>-<env>". A job that
 #     targets the wrong environment cannot obtain credentials at all.
 #   * Production environments carry required reviewers; staging does not.
 #   * concurrency serialises runs per root, so two merges cannot apply

@@ -18,7 +18,7 @@ while IFS= read -r line; do
     continue
   fi
 
-  if [[ "$src" =~ ^git::https://github\.com/[^/]+/infra-repo\.git//modules/[a-z0-9-]+\?ref=module-[a-z0-9-]+/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if [[ "$src" =~ ^git::https://github\.com/sammorgandk/unruffled-puffin\.git//modules/[a-z0-9-]+\?ref=module-[a-z0-9-]+/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     continue
   fi
   echo "UNPINNED MODULE SOURCE in $file: $src" >&2

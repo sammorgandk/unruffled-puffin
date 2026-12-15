@@ -22,7 +22,7 @@ metadata:
 spec:
   description: client-b staging workloads, sourced from live/client-b/staging/apps
   sourceRepos:
-    - https://github.com/example-org/infra-repo.git
+    - https://github.com/sammorgandk/unruffled-puffin.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: api

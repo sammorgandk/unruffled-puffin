@@ -17,7 +17,7 @@ metadata:
 spec:
   project: client-b-production
   source:
-    repoURL: https://github.com/example-org/infra-repo.git
+    repoURL: https://github.com/sammorgandk/unruffled-puffin.git
     targetRevision: main
     path: live/client-b/production/apps
     directory:

@@ -12,7 +12,7 @@ metadata:
 spec:
   description: client-b production workloads, sourced from live/client-b/production/apps
   sourceRepos:
-    - https://github.com/example-org/infra-repo.git
+    - https://github.com/sammorgandk/unruffled-puffin.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: api

@@ -26,7 +26,7 @@ locals {
 # ---------------------------------------------------------------------------
 
 module "kms" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/kms?ref=module-kms/v1.0.0"
+  source = "git::https://github.com/sammorgandk/unruffled-puffin.git//modules/kms?ref=module-kms/v1.0.0"
 
   client_name         = var.client_name
   environment         = var.environment
@@ -45,7 +45,7 @@ module "kms" {
 # ---------------------------------------------------------------------------
 
 module "vpc" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/vpc?ref=module-vpc/v1.0.0"
+  source = "git::https://github.com/sammorgandk/unruffled-puffin.git//modules/vpc?ref=module-vpc/v1.0.0"
 
   name                 = local.name
   cidr_block           = var.vpc_cidr
@@ -60,7 +60,7 @@ module "vpc" {
 # ---------------------------------------------------------------------------
 
 module "eks" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/eks?ref=module-eks/v1.0.1"
+  source = "git::https://github.com/sammorgandk/unruffled-puffin.git//modules/eks?ref=module-eks/v1.0.1"
 
   name            = local.name
   cluster_version = var.eks_version
@@ -86,7 +86,7 @@ module "eks" {
 # ---------------------------------------------------------------------------
 
 module "rds" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/rds?ref=module-rds/v1.1.0"
+  source = "git::https://github.com/sammorgandk/unruffled-puffin.git//modules/rds?ref=module-rds/v1.1.0"
 
   # Legacy identifier. Subnet group and SG names derive from it and also match
   # the legacy names (client-a-prod-db-subnet-group, client-a-prod-rds-sg).

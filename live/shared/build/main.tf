@@ -12,7 +12,7 @@ locals {
 }
 
 module "kms" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/kms?ref=module-kms/v1.0.0"
+  source = "git::https://github.com/sammorgandk/unruffled-puffin.git//modules/kms?ref=module-kms/v1.0.0"
 
   client_name         = var.client_name
   environment         = var.environment
@@ -25,7 +25,7 @@ module "kms" {
 }
 
 module "ecr_api" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/ecr?ref=module-ecr/v1.0.0"
+  source = "git::https://github.com/sammorgandk/unruffled-puffin.git//modules/ecr?ref=module-ecr/v1.0.0"
 
   name                = "api"
   kms_key_arn         = module.kms.key_arn
@@ -34,7 +34,7 @@ module "ecr_api" {
 }
 
 module "ecr_api_dev" {
-  source = "git::https://github.com/example-org/infra-repo.git//modules/ecr?ref=module-ecr/v1.0.0"
+  source = "git::https://github.com/sammorgandk/unruffled-puffin.git//modules/ecr?ref=module-ecr/v1.0.0"
 
   name                 = "api-dev"
   kms_key_arn          = module.kms.key_arn
